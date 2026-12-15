@@ -20,15 +20,14 @@ android {
     }
 
     // Firma fija: así cada APK nuevo se instala encima del anterior sin desinstalar.
-    // Con el secreto KEYSTORE_PASSWORD se usa la firma definitiva (keystore/ruidoblanco.jks).
-    // Sin el secreto se usa la firma de prueba (keystore/prueba.jks, clave pública).
-    val clave = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "prueba1234"
-    val alias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "prueba"
+    // El repo es público: la clave NO está en el código. GitHub Actions la arma con los
+    // secretos KEYSTORE_B64 y KEYSTORE_PASSWORD y pasa la ruta en KEYSTORE_FILE.
+    val clave = System.getenv("KEYSTORE_PASSWORD") ?: ""
     signingConfigs {
         create("ruidoblanco") {
-            storeFile = file("../keystore/$alias.jks")
+            storeFile = file(System.getenv("KEYSTORE_FILE") ?: "../keystore/ruidoblanco.jks")
             storePassword = clave
-            keyAlias = alias
+            keyAlias = "ruidoblanco"
             keyPassword = clave
         }
     }

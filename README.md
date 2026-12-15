@@ -16,4 +16,4 @@ se pausa en llamadas y al desconectar los audífonos.
 
 Cada push a `main` compila el APK en GitHub Actions y lo publica en **Releases**.
 Si falla, el error queda en la rama `build-logs` (archivo `ultimo-error.log`).
-La firma es fija: con el secreto `KEYSTORE_PASSWORD` se usa `keystore/ruidoblanco.jks` (se crea solo en la primera compilación, cifrado con ese secreto). Sin el secreto se usa la firma de prueba `keystore/prueba.jks`. Al pasar de la de prueba a la definitiva hay que desinstalar una vez.
+La firma es fija y vive solo en los secretos del repo (`KEYSTORE_B64`: el archivo .jks en base64; `KEYSTORE_PASSWORD`: su contraseña; alias `ruidoblanco`). Sin esos secretos el workflow no compila ni publica nada.
