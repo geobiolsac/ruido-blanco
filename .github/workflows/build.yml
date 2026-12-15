@@ -1,0 +1,85 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      # Firma definitiva: vive en el repo, cifrada con el secreto KEYSTORE_PASSWORD.
+      # La primera vez no existe: se crea aquí con ese secreto y se guarda en el repo.
+      # Mientras no exista el secreto, se usa la firma de prueba (keystore/prueba.jks).
+      - name: Preparar clave de firma
+        shell: bash
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            # Sin secreto todavía: se compila con la firma de prueba.
+            echo "Sin el secreto KEYSTORE_PASSWORD: se usa la firma de prueba."
+            exit 0
+          fi
+          echo "KEY_ALIAS=ruidoblanco" >> "$GITHUB_ENV"
+          if [ ! -f keystore/ruidoblanco.jks ]; then
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/ruidoblanco.jks -storetype PKCS12 \
+              -alias ruidoblanco -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+              -dname "CN=GEOBIOL, O=GEOBIOL SAC, C=PE"
+            git config user.name "ruido-blanco-ci"
+            git config user.email "ci@ruido-blanco.local"
+            git add keystore/ruidoblanco.jks
+            git commit -m "Clave de firma creada en la nube, cifrada con el secreto [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Compilar
+        shell: bash
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+
+      # Si falla, el error queda en la rama build-logs para que Claude lo lea y lo corrija.
+      - name: Guardar log de error
+        if: failure()
+        shell: bash
+        run: |
+          { echo "=== Errores ==="; grep -E "^e: |error:|What went wrong" -A4 build.log || true;
+            echo; echo "=== Final del log ==="; tail -n 200 build.log || true; } > ultimo-error.log
+          cp ultimo-error.log /tmp/ultimo-error.log
+          git config user.name "ruido-blanco-ci"
+          git config user.email "ci@ruido-blanco.local"
+          git checkout --orphan build-logs
+          git rm -rf --cached . > /dev/null
+          cp /tmp/ultimo-error.log ultimo-error.log
+          git add -f ultimo-error.log
+          git commit -m "Error de compilación #${{ github.run_number }}"
+          git push -f origin build-logs
+
+      - name: Publicar APK en Releases
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Ruido Blanco 1.0.${{ github.run_number }}
+          body: Descarga el archivo .apk desde el celular e instálalo encima de la versión anterior.
+          files: app/build/outputs/apk/release/app-release.apk

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Luna -->
+    <path android:fillColor="#FFF4D58D"
+        android:pathData="M50,28 A18,18 0 1,0 68,50 A14,14 0 1,1 50,28 Z" />
+    <!-- Ondas -->
+    <path android:strokeColor="#FF8FB8FF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M30,66 Q36,60 42,66 T54,66 T66,66 T78,66" />
+    <path android:strokeColor="#FF5C8DE0" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M30,76 Q36,70 42,76 T54,76 T66,76 T78,76" />
+</vector>
