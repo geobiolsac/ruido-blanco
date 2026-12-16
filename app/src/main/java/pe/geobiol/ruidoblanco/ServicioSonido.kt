@@ -35,13 +35,14 @@ class ServicioSonido : Service() {
         const val ACCION_REANUDAR = "pe.geobiol.ruidoblanco.REANUDAR"
         const val ACCION_DETENER = "pe.geobiol.ruidoblanco.DETENER"
         const val ACCION_TEMPORIZADOR = "pe.geobiol.ruidoblanco.TEMPORIZADOR"
-        const val EXTRA_HORAS = "horas"
+        const val ACCION_SIGUIENTE = "pe.geobiol.ruidoblanco.SIGUIENTE"
+        const val EXTRA_MINUTOS = "minutos"
         private const val CANAL = "reproduccion"
         private const val ID_NOTIF = 432
 
-        fun enviar(c: Context, accion: String, horas: Int? = null) {
+        fun enviar(c: Context, accion: String, minutos: Int? = null) {
             val i = Intent(c, ServicioSonido::class.java).setAction(accion)
-            if (horas != null) i.putExtra(EXTRA_HORAS, horas)
+            if (minutos != null) i.putExtra(EXTRA_MINUTOS, minutos)
             if (accion == ACCION_INICIAR) {
                 c.startForegroundService(i)
             } else {
@@ -96,14 +97,20 @@ class ServicioSonido : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACCION_INICIAR -> iniciar(intent.getIntExtra(EXTRA_HORAS, Prefs.horas(this)))
+            ACCION_INICIAR -> iniciar(intent.getIntExtra(EXTRA_MINUTOS, Prefs.minutos(this)))
             ACCION_PAUSAR -> pausar()
             ACCION_REANUDAR -> reanudar()
             ACCION_TEMPORIZADOR -> {
-                val h = intent.getIntExtra(EXTRA_HORAS, 0)
+                val min = intent.getIntExtra(EXTRA_MINUTOS, 0)
                 if (motor == null) { terminar(); return START_NOT_STICKY }
-                motor?.fijarTemporizador(h)
-                ajustarBloqueo(h)
+                motor?.fijarTemporizador(min)
+                ajustarBloqueo(min)
+                publicar()
+            }
+            ACCION_SIGUIENTE -> {
+                if (motor == null) { terminar(); return START_NOT_STICKY }
+                // Cambia los sonidos en vivo; el tiempo que falta sigue igual.
+                Mezclas.siguiente(this)?.let { Mezclas.aplicar(this, it, conTiempo = false) }
                 publicar()
             }
             ACCION_DETENER -> {
@@ -115,7 +122,7 @@ class ServicioSonido : Service() {
         return START_NOT_STICKY
     }
 
-    private fun iniciar(horas: Int) {
+    private fun iniciar(minutos: Int) {
         Prefs.cargarMezcla(this)
         primerPlano()
         if (!receptorRegistrado) {
@@ -123,10 +130,10 @@ class ServicioSonido : Service() {
             receptorRegistrado = true
         }
         pedirFoco()
-        ajustarBloqueo(horas)
+        ajustarBloqueo(minutos)
         val m = motor ?: Motor { principal.post { terminar() } }.also { motor = it }
         if (m.pausado) m.reanudar()
-        m.iniciar(horas)
+        m.iniciar(minutos)
         principal.removeCallbacks(tic)
         principal.post(tic)
     }
@@ -162,13 +169,13 @@ class ServicioSonido : Service() {
 
     // ───────── Bloqueo de suspensión: el procesador sigue despierto mientras suena ─────────
 
-    private fun ajustarBloqueo(horas: Int) {
+    private fun ajustarBloqueo(minutos: Int) {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val b = bloqueo ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RuidoBlanco:sonido").also {
             it.setReferenceCounted(false)
             bloqueo = it
         }
-        if (horas > 0) b.acquire(horas * 3_600_000L + 10 * 60_000L) else b.acquire()
+        if (minutos > 0) b.acquire(minutos * 60_000L + 10 * 60_000L) else b.acquire()
     }
 
     // ───────── Foco de audio ─────────
@@ -219,7 +226,9 @@ class ServicioSonido : Service() {
         val nombres = Catalogo.sonidos.indices
             .filter { Mezcla.ganancia[it] > 0f }
             .map { Catalogo.sonidos[it].nombre }
-        return if (nombres.isEmpty()) "Ningún sonido activo" else nombres.joinToString(", ")
+        val lista = if (nombres.isEmpty()) "Ningún sonido activo" else nombres.joinToString(", ")
+        val mezcla = Mezclas.actual(this)
+        return if (mezcla.isBlank()) lista else "$mezcla · $lista"
     }
 
     private fun notificacion(): Notification {
@@ -232,25 +241,39 @@ class ServicioSonido : Service() {
             this, cod, Intent(this, ServicioSonido::class.java).setAction(a),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val ms = restanteMs()
         val b = Notification.Builder(this, CANAL)
-        val titulo = if (pausado) "En pausa · ${Prefs.textoRestante(restanteMs())}" else Prefs.textoRestante(restanteMs())
-        return b.setSmallIcon(R.drawable.ic_stat_sonido)
+        val titulo = if (pausado) "En pausa · ${Prefs.textoRestante(ms)}" else Prefs.textoRestante(ms)
+        b.setSmallIcon(R.drawable.ic_stat_sonido)
             .setContentTitle(titulo)
             .setContentText(nombresActivos())
             .setContentIntent(abrir)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(
-                Notification.Action.Builder(
-                    null as android.graphics.drawable.Icon?,
-                    if (pausado) "Reanudar" else "Pausar",
-                    accion(if (pausado) ACCION_REANUDAR else ACCION_PAUSAR, 1)
-                ).build()
+        if (!pausado && ms > 0) {
+            // Cuenta regresiva en vivo (horas:minutos:segundos) sin abrir la app.
+            b.setWhen(System.currentTimeMillis() + ms)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            b.setShowWhen(false)
+        }
+        b.addAction(
+            Notification.Action.Builder(
+                null as android.graphics.drawable.Icon?,
+                if (pausado) "Reanudar" else "Pausar",
+                accion(if (pausado) ACCION_REANUDAR else ACCION_PAUSAR, 1)
+            ).build()
+        )
+        if (Mezclas.lista(this).isNotEmpty()) {
+            b.addAction(
+                Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Siguiente mezcla", accion(ACCION_SIGUIENTE, 3)).build()
             )
-            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Detener", accion(ACCION_DETENER, 2)).build())
-            .build()
+        }
+        b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Detener", accion(ACCION_DETENER, 2)).build())
+        return b.build()
     }
 
     /** Actualiza la pantalla cada segundo y la notificación solo cuando cambia el texto. */
@@ -258,7 +281,7 @@ class ServicioSonido : Service() {
         val m = motor ?: return
         val ms = restanteMs()
         Estado.reproduccion.value = Reproduccion(sonando = true, pausado = m.pausado, restanteMs = ms)
-        val texto = "${m.pausado}|${Prefs.textoRestante(ms)}|${nombresActivos()}"
+        val texto = "${m.pausado}|${Prefs.textoRestante(ms)}|${nombresActivos()}|${Mezclas.lista(this).size}"
         if (texto != ultimoTextoNotif) {
             ultimoTextoNotif = texto
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(ID_NOTIF, notificacion())

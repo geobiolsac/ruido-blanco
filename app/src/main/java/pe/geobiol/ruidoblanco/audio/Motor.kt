@@ -21,15 +21,17 @@ object Catalogo {
         Sonido("secadorpelo", "Secadora de pelo", "Chorro de aire y motor"),
         Sonido("lavadora", "Lavadora", "Agua que va y viene"),
         Sonido("lluvia", "Lluvia", "Lluvia fina con gotas"),
+        Sonido("techo", "Lluvia en techo", "Golpeteo de gotas sobre el techo"),
         Sonido("olas", "Olas del mar", "Oleaje lento"),
         Sonido("avion", "Cabina de avión", "Rumor grave y constante"),
+        Sonido("latido", "Latido de corazón", "Lub-dub grave y pausado"),
     )
 
     val modos432 = listOf("Suave", "Puro", "Binaural")
 
     fun crear(): List<Gen> = listOf(
         Tono432(), Blanco(), RuidoRosa(), RuidoMarron(), Ventilador(), SecadoraRopa(),
-        SecadoraPelo(), Lavadora(), Lluvia(), Olas(), Avion(),
+        SecadoraPelo(), Lavadora(), Lluvia(), LluviaTecho(), Olas(), Avion(), Latido(),
     )
 }
 
@@ -80,8 +82,8 @@ class Motor(private val alTerminar: () -> Unit) {
     private val entradaSeg = 4f
     private val salidaSeg = 90f
 
-    fun iniciar(horas: Int) {
-        fijarTemporizador(horas)
+    fun iniciar(minutos: Int) {
+        fijarTemporizador(minutos)
         if (corriendo) return
         corriendo = true
         maestro = 0f
@@ -92,8 +94,8 @@ class Motor(private val alTerminar: () -> Unit) {
         }
     }
 
-    fun fijarTemporizador(horas: Int) {
-        restantes = if (horas <= 0) -1L else horas.toLong() * 3600L * SR
+    fun fijarTemporizador(minutos: Int) {
+        restantes = if (minutos <= 0) -1L else minutos.toLong() * 60L * SR
     }
 
     // La pausa la aplica el propio hilo de audio (así nunca queda bloqueado escribiendo).
@@ -228,7 +230,7 @@ class Motor(private val alTerminar: () -> Unit) {
         }
         val n = FloatArray(gens.size)
         for (i in gens.indices) {
-            val segundos = if (gens[i] is Olas || gens[i] is Lavadora) 12 else 4
+            val segundos = if (gens[i] is Olas || gens[i] is Lavadora || gens[i] is Latido) 12 else 4
             gens[i].calibrarA(0.16f, segundos)
             n[i] = gens[i].norma
         }

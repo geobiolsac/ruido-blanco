@@ -343,3 +343,99 @@ class Avion : Gen() {
         r = lmb.p(mb.next()) * 1.3f + lpb.p(pb.next()) * 0.6f + h
     }
 }
+
+/** Lluvia en techo: golpeteo denso de gotas sobre el techo, retumbo grave y alguna gota gruesa. */
+class LluviaTecho : Gen() {
+    private val rnd = Rng(111)
+    private val fa = Marron(112); private val fb = Marron(113)
+    private val ra = PasaBajos(500f); private val rb = PasaBajos(500f)
+    private val sa = Rosa(114); private val sb = Rosa(115)
+    private val sba = PasaBanda(1800f, 0.7f); private val sbb = PasaBanda(1800f, 0.7f)
+    // Gotas: un golpe corto de ruido que pasa por uno de tres filtros (tres "tonos" de techo).
+    private val gotaRuido = Rng(116)
+    private val bandas = arrayOf(PasaBanda(900f, 3f), PasaBanda(1600f, 3f), PasaBanda(2600f, 3f))
+    private val envs = FloatArray(3)
+    private val pans = FloatArray(3)
+    private val caida = exp(-1.0 / (0.012 * SR)).toFloat()
+    private val prob = 160f / SR
+    // Gota gruesa (de una rama o la canaleta): más grave y larga, cada tanto.
+    private val gruesa = PasaBanda(520f, 6f)
+    private var envG = 0f
+    private var panG = 0.5f
+    private val caidaG = exp(-1.0 / (0.05 * SR)).toFloat()
+    private val probG = 1.2f / SR
+    private val vaiven = Seno(0.05)
+
+    override fun tick() {
+        val intensidad = 0.85f + 0.15f * vaiven.next()
+        if (rnd.uni() < prob * intensidad) {
+            val k = minOf(2, (rnd.uni() * 3f).toInt())
+            val u = rnd.uni()
+            val amp = 0.25f + 0.75f * u * u
+            if (amp > envs[k]) { envs[k] = amp; pans[k] = rnd.uni() }
+        }
+        if (rnd.uni() < probG) {
+            envG = 0.6f + 0.4f * rnd.uni()
+            panG = 0.2f + 0.6f * rnd.uni()
+        }
+        val x = gotaRuido.next()
+        var dl = 0f
+        var dr = 0f
+        for (k in 0 until 3) {
+            val y = bandas[k].p(x) * envs[k]
+            envs[k] *= caida
+            dl += y * (1f - pans[k])
+            dr += y * pans[k]
+        }
+        val g = gruesa.p(x) * envG * 2.5f
+        envG *= caidaG
+        dl += g * (1f - panG)
+        dr += g * panG
+        l = ra.p(fa.next()) * 1.1f * intensidad + sba.p(sa.next()) * 0.5f * intensidad + dl * 3f
+        r = rb.p(fb.next()) * 1.1f * intensidad + sbb.p(sb.next()) * 0.5f * intensidad + dr * 3f
+    }
+}
+
+/**
+ * Latido de corazón: "lub-dub" grave y pausado, entre 56 y 64 pulsaciones por minuto,
+ * con un fondo muy suave. Lleva un armónico para que se oiga también en parlantes pequeños.
+ */
+class Latido : Gen() {
+    private val rnd = Rng(121)
+    private val fondoA = Marron(122); private val fondoB = Marron(123)
+    private val lfa = PasaBajos(180f); private val lfb = PasaBajos(180f)
+    private var t = 0
+    private var periodo = SR
+    private val separacion = (0.30f * SR).toInt()
+    private val largoLub = (0.16f * SR).toInt()
+    private val largoDub = (0.12f * SR).toInt()
+    private var faseA = 0.0
+    private var faseB = 0.0
+
+    override fun tick() {
+        if (++t >= periodo) {
+            t = 0
+            periodo = (SR * 60f / (60f + 4f * rnd.next())).toInt()
+            faseA = 0.0
+        }
+        var s = 0f
+        // Primer golpe (lub): más fuerte y largo, baja de tono al apagarse.
+        if (t < largoLub) {
+            val x = t.toFloat() / SR
+            val env = (1f - exp(-x / 0.006f)) * exp(-x / 0.045f)
+            faseA += TWO_PI * (62.0 - 20.0 * t / largoLub) / SR
+            s += (0.7f * sin(faseA).toFloat() + 0.3f * sin(2.0 * faseA).toFloat()) * env
+        }
+        // Segundo golpe (dub): más agudo, corto y suave.
+        val t2 = t - separacion
+        if (t2 == 0) faseB = 0.0
+        if (t2 in 0 until largoDub) {
+            val x = t2.toFloat() / SR
+            val env = (1f - exp(-x / 0.004f)) * exp(-x / 0.03f) * 0.7f
+            faseB += TWO_PI * (78.0 - 20.0 * t2 / largoDub) / SR
+            s += (0.7f * sin(faseB).toFloat() + 0.3f * sin(2.0 * faseB).toFloat()) * env
+        }
+        l = s + lfa.p(fondoA.next()) * 0.25f
+        r = s + lfb.p(fondoB.next()) * 0.25f
+    }
+}
